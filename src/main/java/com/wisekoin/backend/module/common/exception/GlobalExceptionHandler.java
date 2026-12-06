@@ -7,7 +7,10 @@ import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -127,8 +130,26 @@ public class GlobalExceptionHandler {
                 .body(Map.of("code", "AI_PROVIDER_UNAVAILABLE", "error", e.getMessage()));
     }
 
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> handleUnreadableBody(
+            HttpMessageNotReadableException e) {
+        return ResponseEntity.badRequest()
+                .body(Map.of("error", "The request body is missing or malformed."));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleGeneric(Exception e) {
+        // Spring MVC client errors (wrong method, unknown route, missing parameter, unsupported
+        // media type) already carry the right status; they are not server failures.
+        if (e instanceof ErrorResponse errorResponse
+                && errorResponse.getStatusCode().is4xxClientError()) {
+            HttpStatusCode status = errorResponse.getStatusCode();
+            HttpStatus resolved = HttpStatus.resolve(status.value());
+            String reason = resolved != null ? resolved.getReasonPhrase() : "Bad request";
+            return ResponseEntity.status(status)
+                    .headers(errorResponse.getHeaders())
+                    .body(Map.of("error", reason));
+        }
         Sentry.captureException(e);
         log.error("Unhandled request failure: {}", e.getClass().getSimpleName());
         return ResponseEntity.internalServerError()

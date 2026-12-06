@@ -289,6 +289,62 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d
 The production configuration connects directly to Neon Cloud and does not run
 the Neon Local proxy.
 
+### AWS EC2 deployment
+
+A low-cost production setup runs on one EC2 instance: Caddy terminates HTTPS and
+proxies to the container, and the database stays on Neon Cloud. Avoid load
+balancers, NAT gateways, and RDS on a small budget; Caddy and Neon cover those
+roles. Use an x86 instance type (`t3.small`, or `t3.micro` with 2 GB swap),
+because the published image is built for `linux/amd64`, and pick the AWS region
+closest to the Neon project.
+
+1. Launch Ubuntu 24.04 with a 20 GB gp3 volume and attach an Elastic IP.
+   Allow inbound 80 and 443 from anywhere and 22 only from trusted addresses;
+   do not expose 8080. Create an AWS budget alert before launching.
+2. Point a DNS `A` record such as `api.example.com` at the Elastic IP.
+3. Install Docker and Caddy on the host:
+
+   ```bash
+   curl -fsSL https://get.docker.com | sudo sh
+   sudo usermod -aG docker ubuntu
+   sudo apt install -y caddy
+   ```
+
+4. Create `~/wisekoin`, copy `docker-compose.prod.yml` and `deploy/deploy.sh`
+   into it, and create `~/wisekoin/.env.production` from
+   `.env.production.example`. Keep `APP_PORT=127.0.0.1:8080`,
+   `JPA_DDL_AUTO=validate`, and generate `JWT_SECRET` with
+   `openssl rand -base64 64`.
+5. Copy `deploy/Caddyfile` to `/etc/caddy/Caddyfile`, replace the domain, and
+   run `sudo systemctl reload caddy`. Caddy issues and renews the TLS
+   certificate automatically.
+6. Start the app with `bash ~/wisekoin/deploy.sh <image> <version>`, for example
+   `bash ~/wisekoin/deploy.sh dockerhub-user/wisekoin:1.0.0 1.0.0`. The public
+   HTTPS URL, ending in `/`, is the Android `WISEKOIN_API_BASE_URL`.
+
+`deploy.sh` sets `DOCKER_IMAGE` and `SENTRY_RELEASE` in `.env.production`, pulls
+and restarts the container, waits for the app to answer HTTP on
+`127.0.0.1:8080`, and restores the previous image if it does not.
+
+#### Automatic deployment on release
+
+Publishing a GitHub Release with a `v`-prefixed tag builds the image, then the
+`deploy` job in `docker-build-and-push.yml` uploads the compose file and
+`deploy.sh` over SSH and deploys the image by digest. The job is skipped until
+the repository variable `EC2_DEPLOY_ENABLED` is `true`. It requires these
+repository secrets:
+
+| Secret | Value |
+| --- | --- |
+| `EC2_HOST` | Elastic IP or DNS name of the instance |
+| `EC2_USER` | SSH user, `ubuntu` on Ubuntu AMIs |
+| `EC2_SSH_KEY` | Private key of a dedicated deploy key pair whose public key is in the host's `~/.ssh/authorized_keys` |
+| `EC2_KNOWN_HOSTS` | Output of `ssh-keyscan -t ed25519 <EC2_HOST>`, so the runner verifies the host key |
+
+The instance's security group must allow SSH from GitHub Actions runners for
+this job. Because runner IP ranges are broad, use a dedicated deploy key and
+keep password authentication disabled.
+
 ### Rate limits
 
 Rate limits use authenticated user IDs where available and client IP addresses
@@ -361,7 +417,7 @@ POST /api/auth/register
 {
   "username": "testuser",
   "email": "test@wisekoin.com",
-  "password": "testpass123",
+  "password": "Testpass123!",
   "phone": "0901234567"
 }
 ```

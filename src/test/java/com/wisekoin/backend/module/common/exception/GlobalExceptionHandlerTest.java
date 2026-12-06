@@ -6,12 +6,16 @@ import static org.mockito.Mockito.mockStatic;
 
 import io.sentry.Sentry;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 
 class GlobalExceptionHandlerTest {
     @Test
@@ -36,6 +40,38 @@ class GlobalExceptionHandlerTest {
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         assertEquals("INSUFFICIENT_BALANCE", response.getBody().get("code"));
         assertEquals("Insufficient balance in the wallet", response.getBody().get("error"));
+    }
+
+    @Test
+    void wrongHttpMethodReturnsMethodNotAllowedWithoutReportingToSentry() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler();
+        HttpRequestMethodNotSupportedException exception =
+                new HttpRequestMethodNotSupportedException("GET", List.of("POST"));
+
+        try (MockedStatic<Sentry> sentry = mockStatic(Sentry.class)) {
+            ResponseEntity<Map<String, String>> response = handler.handleGeneric(exception);
+
+            assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
+            assertEquals(Map.of("error", "Method Not Allowed"), response.getBody());
+            assertEquals(
+                    List.of(org.springframework.http.HttpMethod.POST),
+                    response.getHeaders().getAllow().stream().toList());
+            sentry.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void malformedBodyReturnsBadRequest() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler();
+
+        ResponseEntity<Map<String, String>> response =
+                handler.handleUnreadableBody(
+                        new HttpMessageNotReadableException(
+                                "JSON parse error", new MockHttpInputMessage(new byte[0])));
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals(
+                Map.of("error", "The request body is missing or malformed."), response.getBody());
     }
 
     @Test
