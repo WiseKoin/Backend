@@ -417,7 +417,7 @@ POST /api/auth/register
 {
   "username": "testuser",
   "email": "test@wisekoin.com",
-  "password": "testpass123",
+  "password": "Testpass123!",
   "phone": "0901234567"
 }
 ```
