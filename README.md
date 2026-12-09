@@ -2,6 +2,15 @@
 
 Spring Boot REST API for the WiseKoin financial management application.
 
+[![Tests](https://github.com/WiseKoin/Backend/actions/workflows/tests.yml/badge.svg)](https://github.com/WiseKoin/Backend/actions/workflows/tests.yml)
+[![Lint and format](https://github.com/WiseKoin/Backend/actions/workflows/lint-and-format.yml/badge.svg)](https://github.com/WiseKoin/Backend/actions/workflows/lint-and-format.yml)
+[![Docker image](https://github.com/WiseKoin/Backend/actions/workflows/docker-build-and-push.yml/badge.svg)](https://github.com/WiseKoin/Backend/actions/workflows/docker-build-and-push.yml)
+[![Release](https://img.shields.io/github/v/release/WiseKoin/Backend?color=16684F)](https://github.com/WiseKoin/Backend/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-16684F.svg)](LICENSE)
+![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot 4.1](https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-4169E1?logo=postgresql&logoColor=white)
+
 ## Project Title
 
 **WiseKoin** — Financial Tracking and Planning Mobile Application
@@ -421,3 +430,7 @@ POST /api/auth/register
   "phone": "0901234567"
 }
 ```
+
+## License
+
+WiseKoin is released under the [MIT License](LICENSE). Copyright (c) 2026 WiseKoin.
