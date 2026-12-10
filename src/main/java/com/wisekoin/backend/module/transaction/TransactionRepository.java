@@ -27,6 +27,29 @@ public interface TransactionRepository
     @EntityGraph(attributePaths = {"wallet", "category", "debt", "goal", "destinationWallet"})
     Page<Transaction> findAll(Specification<Transaction> spec, Pageable pageable);
 
+    /**
+     * Aggregates income and expense per month in the database instead of loading every transaction
+     * of the year. Goal funding (a TRANSFER linked to a goal) counts as an expense;
+     * wallet-to-wallet transfers are excluded. The end bound is exclusive.
+     */
+    @Query(
+            "select extract(month from t.transactionDate) as month, "
+                    + "coalesce(sum(case when t.type = :income then t.amount else 0 end), 0) as income, "
+                    + "coalesce(sum(case when t.type = :expense "
+                    + "or (t.type = :transfer and t.goal is not null) "
+                    + "then t.amount else 0 end), 0) as expense "
+                    + "from Transaction t "
+                    + "where t.user.id = :userId "
+                    + "and t.transactionDate >= :start and t.transactionDate < :end "
+                    + "group by extract(month from t.transactionDate)")
+    List<MonthlyTotals> sumByMonth(
+            @Param("userId") Long userId,
+            @Param("start") LocalDateTime start,
+            @Param("end") LocalDateTime end,
+            @Param("income") Transaction.TransactionType income,
+            @Param("expense") Transaction.TransactionType expense,
+            @Param("transfer") Transaction.TransactionType transfer);
+
     boolean existsByWalletId(Long walletId);
 
     boolean existsByDestinationWalletId(Long walletId);

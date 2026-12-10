@@ -29,11 +29,11 @@ import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.Month;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -457,45 +457,30 @@ public class TransactionService {
 
     public List<MonthlyStatsResponse> getYearlyStats(Long userId, int year) {
         LocalDateTime startOfYear = LocalDateTime.of(year, Month.JANUARY, 1, 0, 0);
-        LocalDateTime endOfYear = LocalDateTime.of(year, Month.DECEMBER, 31, 23, 59, 59);
+        LocalDateTime startOfNextYear = startOfYear.plusYears(1);
 
-        List<Transaction> yearlyTransactions =
-                transactionRepository.findAllByUserIdAndTransactionDateBetween(
-                        userId, startOfYear, endOfYear);
-
-        Map<Integer, List<Transaction>> transactionsByMonth =
-                yearlyTransactions.stream()
-                        .collect(
-                                Collectors.groupingBy(
-                                        tx -> tx.getTransactionDate().getMonthValue()));
-
-        List<MonthlyStatsResponse> statsList = new ArrayList<>();
-
-        for (int month = 1; month <= 12; month++) {
-            List<Transaction> txInMonth =
-                    transactionsByMonth.getOrDefault(month, new ArrayList<>());
-
-            BigDecimal totalIncome =
-                    txInMonth.stream()
-                            .filter(tx -> tx.getType() == Transaction.TransactionType.INCOME)
-                            .map(Transaction::getAmount)
-                            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-            BigDecimal totalExpense =
-                    txInMonth.stream()
-                            .filter(
-                                    tx ->
-                                            tx.getType() == Transaction.TransactionType.EXPENSE
-                                                    || (tx.getType()
-                                                                    == Transaction.TransactionType
-                                                                            .TRANSFER
-                                                            && tx.getGoal() != null))
-                            .map(Transaction::getAmount)
-                            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-            statsList.add(new MonthlyStatsResponse(month, year, totalIncome, totalExpense));
+        Map<Integer, MonthlyTotals> totalsByMonth = new HashMap<>();
+        for (MonthlyTotals totals :
+                transactionRepository.sumByMonth(
+                        userId,
+                        startOfYear,
+                        startOfNextYear,
+                        Transaction.TransactionType.INCOME,
+                        Transaction.TransactionType.EXPENSE,
+                        Transaction.TransactionType.TRANSFER)) {
+            totalsByMonth.put(totals.getMonth(), totals);
         }
 
+        List<MonthlyStatsResponse> statsList = new ArrayList<>(12);
+        for (int month = 1; month <= 12; month++) {
+            MonthlyTotals totals = totalsByMonth.get(month);
+            statsList.add(
+                    new MonthlyStatsResponse(
+                            month,
+                            year,
+                            totals == null ? BigDecimal.ZERO : totals.getIncome(),
+                            totals == null ? BigDecimal.ZERO : totals.getExpense()));
+        }
         return statsList;
     }
 }
