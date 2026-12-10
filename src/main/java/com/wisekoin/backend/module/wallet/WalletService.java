@@ -12,6 +12,8 @@ import com.wisekoin.backend.module.wallet.dto.WalletUpdateRequest;
 import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -96,19 +98,31 @@ public class WalletService {
                         () -> new ResourceNotFoundException("Wallet not found or access denied"));
     }
 
+    /**
+     * Applies a balance change with one atomic conditional UPDATE. The previous read-modify-write
+     * implementation lost concurrent updates (last writer wins).
+     */
     @Transactional
     public void updateBalance(Long walletId, BigDecimal amount) {
-        Wallet wallet =
-                walletRepository
-                        .findById(walletId)
-                        .orElseThrow(() -> new RuntimeException("Wallet not found"));
-
-        BigDecimal newBalance = wallet.getBalance().add(amount);
-        if (newBalance.compareTo(BigDecimal.ZERO) < 0) {
-            throw new InsufficientBalanceException("Insufficient balance in the wallet");
+        if (amount.signum() == 0) {
+            return;
         }
+        if (walletRepository.adjustBalance(walletId, amount) == 1) {
+            return;
+        }
+        if (!walletRepository.existsById(walletId)) {
+            throw new ResourceNotFoundException("Wallet not found");
+        }
+        throw new InsufficientBalanceException("Insufficient balance in the wallet");
+    }
 
-        wallet.setBalance(newBalance);
-        walletRepository.save(wallet);
+    /**
+     * Applies net balance changes for several wallets. Changes are netted per wallet so an edit
+     * that only reshuffles money is not rejected by an intermediate negative balance, and wallets
+     * are updated in ascending id order so concurrent multi-wallet updates cannot deadlock.
+     */
+    @Transactional
+    public void applyBalanceChanges(Map<Long, BigDecimal> changesByWalletId) {
+        new TreeMap<>(changesByWalletId).forEach(this::updateBalance);
     }
 }

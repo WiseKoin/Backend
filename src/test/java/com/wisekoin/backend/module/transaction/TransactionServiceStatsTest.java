@@ -1,7 +1,6 @@
 package com.wisekoin.backend.module.transaction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -9,11 +8,9 @@ import static org.mockito.Mockito.when;
 import com.wisekoin.backend.module.ai.adaptive.AiAdaptationService;
 import com.wisekoin.backend.module.category.CategoryRepository;
 import com.wisekoin.backend.module.debt.DebtRepository;
-import com.wisekoin.backend.module.goal.Goal;
 import com.wisekoin.backend.module.goal.GoalRepository;
 import com.wisekoin.backend.module.transaction.dto.MonthlyStatsResponse;
 import com.wisekoin.backend.module.user.UserRepository;
-import com.wisekoin.backend.module.wallet.Wallet;
 import com.wisekoin.backend.module.wallet.WalletRepository;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -24,7 +21,7 @@ import org.springframework.context.ApplicationEventPublisher;
 class TransactionServiceStatsTest {
 
     @Test
-    void yearlyStatsCountsGoalFundingAsExpenseButExcludesWalletTransfers() {
+    void yearlyStatsMapsDatabaseTotalsAndFillsMissingMonthsWithZero() {
         TransactionRepository transactionRepository = mock(TransactionRepository.class);
         TransactionService service =
                 new TransactionService(
@@ -37,36 +34,42 @@ class TransactionServiceStatsTest {
                         mock(ApplicationEventPublisher.class),
                         mock(AiAdaptationService.class));
 
-        when(transactionRepository.findAllByUserIdAndTransactionDateBetween(
-                        eq(9L), any(LocalDateTime.class), any(LocalDateTime.class)))
-                .thenReturn(
-                        List.of(
-                                transaction("100.00", Transaction.TransactionType.INCOME, false),
-                                transaction("20.00", Transaction.TransactionType.EXPENSE, false),
-                                transaction("15.00", Transaction.TransactionType.TRANSFER, true),
-                                walletTransfer("40.00")));
+        when(transactionRepository.sumByMonth(
+                        eq(9L),
+                        eq(LocalDateTime.of(2026, 1, 1, 0, 0)),
+                        eq(LocalDateTime.of(2027, 1, 1, 0, 0)),
+                        eq(Transaction.TransactionType.INCOME),
+                        eq(Transaction.TransactionType.EXPENSE),
+                        eq(Transaction.TransactionType.TRANSFER)))
+                .thenReturn(List.of(totals(2, "100.00", "35.00"), totals(12, "5.00", "0")));
 
-        MonthlyStatsResponse february = service.getYearlyStats(9L, 2026).get(1);
+        List<MonthlyStatsResponse> stats = service.getYearlyStats(9L, 2026);
 
-        assertEquals(new BigDecimal("100.00"), february.getTotalIncome());
-        assertEquals(new BigDecimal("35.00"), february.getTotalExpense());
+        assertEquals(12, stats.size());
+        assertEquals(new BigDecimal("100.00"), stats.get(1).getTotalIncome());
+        assertEquals(new BigDecimal("35.00"), stats.get(1).getTotalExpense());
+        assertEquals(new BigDecimal("5.00"), stats.get(11).getTotalIncome());
+        assertEquals(BigDecimal.ZERO, stats.get(0).getTotalIncome());
+        assertEquals(BigDecimal.ZERO, stats.get(0).getTotalExpense());
+        assertEquals(2026, stats.get(5).getYear());
     }
 
-    private Transaction transaction(
-            String amount, Transaction.TransactionType type, boolean goalFunding) {
-        Transaction transaction = new Transaction();
-        transaction.setAmount(new BigDecimal(amount));
-        transaction.setType(type);
-        transaction.setTransactionDate(LocalDateTime.of(2026, 2, 10, 12, 0));
-        if (goalFunding) {
-            transaction.setGoal(new Goal());
-        }
-        return transaction;
-    }
+    private MonthlyTotals totals(int month, String income, String expense) {
+        return new MonthlyTotals() {
+            @Override
+            public Integer getMonth() {
+                return month;
+            }
 
-    private Transaction walletTransfer(String amount) {
-        Transaction transaction = transaction(amount, Transaction.TransactionType.TRANSFER, false);
-        transaction.setDestinationWallet(new Wallet());
-        return transaction;
+            @Override
+            public BigDecimal getIncome() {
+                return new BigDecimal(income);
+            }
+
+            @Override
+            public BigDecimal getExpense() {
+                return new BigDecimal(expense);
+            }
+        };
     }
 }

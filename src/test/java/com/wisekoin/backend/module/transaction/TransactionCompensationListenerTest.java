@@ -14,6 +14,7 @@ import com.wisekoin.backend.module.goal.GoalService;
 import com.wisekoin.backend.module.wallet.WalletEventListener;
 import com.wisekoin.backend.module.wallet.WalletService;
 import java.math.BigDecimal;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
@@ -39,9 +40,34 @@ class TransactionCompensationListenerTest {
 
         listener.handleTransactionUpdated(event);
 
-        InOrder calls = inOrder(walletService);
-        calls.verify(walletService).updateBalance(1L, new BigDecimal("25.00"));
-        calls.verify(walletService).updateBalance(2L, new BigDecimal("40.00"));
+        verify(walletService)
+                .applyBalanceChanges(
+                        Map.of(1L, new BigDecimal("25.00"), 2L, new BigDecimal("40.00")));
+    }
+
+    @Test
+    void sameWalletEditAppliesOnlyTheNetChange() {
+        WalletService walletService = mock(WalletService.class);
+        WalletEventListener listener = new WalletEventListener(walletService);
+
+        // Lowering an income from 100 to 60 on wallet 1 must debit 40 once, not debit 100 then
+        // credit 60 (which could fail on an intermediate negative balance).
+        listener.handleTransactionUpdated(
+                new TransactionUpdatedEvent(
+                        1L,
+                        null,
+                        new BigDecimal("100.00"),
+                        Transaction.TransactionType.INCOME,
+                        null,
+                        null,
+                        1L,
+                        null,
+                        new BigDecimal("60.00"),
+                        Transaction.TransactionType.INCOME,
+                        null,
+                        null));
+
+        verify(walletService).applyBalanceChanges(Map.of(1L, new BigDecimal("-40.00")));
     }
 
     @Test
@@ -64,7 +90,7 @@ class TransactionCompensationListenerTest {
                         new TransactionDeletedEvent(
                                 1L, null, amount, Transaction.TransactionType.TRANSFER, null, 4L));
 
-        verify(walletService).updateBalance(1L, amount);
+        verify(walletService).applyBalanceChanges(Map.of(1L, amount));
         verify(debtService).adjustRepayment(3L, amount.negate());
         verify(goalService).adjustFund(4L, amount.negate());
     }
@@ -109,9 +135,7 @@ class TransactionCompensationListenerTest {
                         1L, 2L, amount, Transaction.TransactionType.TRANSFER, null, null));
 
         InOrder calls = inOrder(walletService);
-        calls.verify(walletService).updateBalance(1L, amount.negate());
-        calls.verify(walletService).updateBalance(2L, amount);
-        calls.verify(walletService).updateBalance(1L, amount);
-        calls.verify(walletService).updateBalance(2L, amount.negate());
+        calls.verify(walletService).applyBalanceChanges(Map.of(1L, amount.negate(), 2L, amount));
+        calls.verify(walletService).applyBalanceChanges(Map.of(1L, amount, 2L, amount.negate()));
     }
 }
